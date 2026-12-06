@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dentro il computer</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#07131a;color:#e8f1f2;font:15px/1.5 "Trebuchet MS",system-ui,sans-serif}
+#hint{position:fixed;left:14px;top:12px;max-width:340px;opacity:.8}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="hint">Dentro il computer · Su Quest 2: apri la pagina nel browser e premi ENTER VR. Su PC: clicca con il mouse.</div>
+<script type="module">
+import * as THREE from 'three';
+import {VRButton} from 'three/addons/webxr/VRButton.js';
+import {XRControllerModelFactory} from 'three/addons/webxr/XRControllerModelFactory.js';
+
+const C={bg:0x07131a,pcb:0x12453a,cu:0xd9904a,cy:0x5ef2e0,si:0x6f7f9a};
+const CENTER=new THREE.Vector3(0,1.3,-1.3);
+const FONT='"Trebuchet MS",system-ui,sans-serif';
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.xr.enabled=true;
+document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer));
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(C.bg);
+scene.fog=new THREE.Fog(C.bg,4,12);
+const camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,0.02,50);
+camera.position.set(0,1.45,0.9);
+camera.lookAt(0,1.3,-1.2);
+scene.add(new THREE.HemisphereLight(0xbfefff,0x10202a,1.2));
+const sun=new THREE.DirectionalLight(0xffffff,1.6);
+sun.position.set(1,3,2);
+scene.add(sun);
+scene.add(new THREE.GridHelper(10,40,0x1d4a55,0x0f2a33));
+
+const dp=new Float32Array(1200);
+for(let i=0;i<1200;i++)dp[i]=(Math.random()-.5)*(i%3===1?3:8);
+const dg=new THREE.BufferGeometry();
+dg.setAttribute('position',new THREE.BufferAttribute(dp,3));
+const dust=new THREE.Points(dg,new THREE.PointsMaterial({color:C.cy,size:.012,transparent:true,opacity:.5}));
+dust.position.y=1.5;
+scene.add(dust);
+
+/* ---------- helper ---------- */
+function mat(color,em=0){return new THREE.MeshStandardMaterial({color,roughness:.5,metalness:.25,emissive:color,emissiveIntensity:em});}
+function box(w,h,d,color,x,y,z,em=0){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(color,em));m.position.set(x,y,z);return m;}
+function cyl(r,h,color,x,y,z){const g=new THREE.CylinderGeometry(r,r,h,28);g.rotateX(Math.PI/2);const m=new THREE.Mesh(g,mat(color));m.position.set(x,y,z);return m;}
+
+function panel(wm,hm,size=36){
+  const cv=document.createElement('canvas');cv.width=1024;cv.height=Math.round(1024*hm/wm);
+  const x=cv.getContext('2d'),tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(wm,hm),new THREE.MeshBasicMaterial({map:tex,transparent:true}));
+  m.set=(head,body)=>{
+    x.clearRect(0,0,cv.width,cv.height);
+    x.fillStyle='rgba(7,19,26,.9)';x.fillRect(0,0,cv.width,cv.height);
+    x.strokeStyle='#5ef2e0';x.lineWidth=4;x.strokeRect(2,2,cv.width-4,cv.height-4);
+    x.textBaseline='top';
+    x.fillStyle='#5ef2e0';x.font='bold '+(size*1.15)+'px '+FONT;x.fillText(head,36,26);
+    x.fillStyle='#e8f1f2';x.font=size+'px '+FONT;
+    let y=26+size*1.8;
+    for(const para of (body||'').split('\n')){
+      let line='';
+      for(const w of para.split(' ')){
+        const t=line?line+' '+w:w;
+        if(x.measureText(t).width>cv.width-72){x.fillText(line,36,y);y+=size*1.3;line=w;}else line=t;
+      }
+      x.fillText(line,36,y);y+=size*1.3;
+    }
+    tex.needsUpdate=true;
+  };
+  return m;
+}
+
+function btn(label,wm,hm,fn){
+  const cv=document.createElement('canvas');cv.width=512;cv.height=Math.round(512*hm/wm);
+  const x=cv.getContext('2d'),tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(wm,hm),new THREE.MeshBasicMaterial({map:tex}));
+  m.setLabel=l=>{
+    x.fillStyle='#12313b';x.fillRect(0,0,cv.width,cv.height);
+    x.strokeStyle='#d9904a';x.lineWidth=6;x.strokeRect(3,3,cv.width-6,cv.height-6);
+    x.fillStyle='#fff';x.font='bold '+Math.round(cv.height*.38)+'px '+FONT;
+    x.textAlign='center';x.textBaseline='middle';x.fillText(l,cv.width/2,cv.height/2);
+    tex.needsUpdate=true;
+  };
+  m.setLabel(label);
+  m.userData={action:fn,em0:0};
+  return m;
+}
+
+/* ---------- pannello informazioni ---------- */
+const info=panel(.7,.5,34);
+info.position.set(-1.0,1.35,-1.1);
+info.rotation.y=.6;
+scene.add(info);
+info.set('Benvenuto','Punta un componente con il controller e premi il grilletto. I pezzi con il bagliore azzurro si possono aprire: ti rimpicciolirai per entrarci.');
+
+/* ---------- livelli ---------- */
+function level(name,hint,intro){
+  const g=new THREE.Group();g.position.copy(CENTER);
+  const pick=[];
+  const head=panel(.8,.14,30);head.set(name,hint);head.position.set(0,.62,0);g.add(head);
+  const add=(m,n,t,next)=>{
+    m.userData={name:n,text:t,next,em0:m.material.emissiveIntensity||0};
+    if(next!==undefined){m.material.emissive.setHex(C.cy);m.material.emissiveIntensity=m.userData.em0=.35;}
+    g.add(m);pick.push(m);return m;
+  };
+  return {g,pick,add,name,intro};
+}
+
+function L0(){
+  const L=level('Il computer','Premi i componenti luminosi per entrare.','Un PC aperto. Tocca ogni pezzo per capire cosa fa. La scheda madre è luminosa: premila per rimpicciolirti ed entrarci.');
+  L.g.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(.52,.72,.34)),new THREE.LineBasicMaterial({color:C.cy})));
+  L.add(box(.36,.5,.015,C.pcb,0,.03,-.12),'Scheda madre','È la "città" dove tutto si collega: CPU, RAM, schede e dischi comunicano attraverso le sue piste di rame. Premi per entrarci.',1);
+  L.add(cyl(.07,.05,0x9aa6b5,0,.15,-.08),'Dissipatore','Sotto di lui c\'è la CPU, che scalda come un piccolo fornello. Per vederla, entra dalla scheda madre.');
+  L.add(box(.025,.2,.03,0x2a8f6f,.11,.15,-.1),'RAM','Memoria veloce ma volatile: contiene i programmi in esecuzione. Spenta, dimentica tutto.');
+  L.add(box(.025,.2,.03,0x2a8f6f,.15,.15,-.1),'RAM','Memoria veloce ma volatile: contiene i programmi in esecuzione. Spenta, dimentica tutto.');
+  L.add(box(.3,.07,.15,0x2a3340,0,-.07,-.03),'Scheda video (GPU)','Migliaia di piccoli core che calcolano in parallelo: grafica e, oggi, anche intelligenza artificiale.');
+  L.add(box(.1,.03,.08,0x7a5a9a,-.12,-.17,-.06),'SSD','Memoria permanente: celle flash che ricordano anche senza corrente.');
+  L.add(box(.44,.1,.28,0x3a3f48,0,-.3,0),'Alimentatore','Trasforma i 230 V della presa in pochi volt continui per i componenti.');
+  return L;
+}
+
+function L1(){
+  const L=level('La scheda madre','Premi la CPU luminosa per entrare.','Sei sulla scheda madre. Le piste di rame sono le strade dei dati. Premi la CPU per rimpicciolirti ancora.');
+  L.g.add(box(.8,.8,.02,C.pcb,0,0,0));
+  const p=[];
+  for(let i=0;i<70;i++){
+    const x0=(Math.random()-.5)*.74,y0=(Math.random()-.5)*.74,x1=x0+(Math.random()-.5)*.3,y1=y0+(Math.random()-.5)*.3;
+    p.push(x0,y0,.011,x1,y0,.011,x1,y0,.011,x1,y1,.011);
+  }
+  const tg=new THREE.BufferGeometry();tg.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  L.g.add(new THREE.LineSegments(tg,new THREE.LineBasicMaterial({color:C.cu})));
+  L.add(box(.2,.2,.03,0xc9d1dc,-.02,.08,.025),'CPU','Il processore. Sotto il coperchio metallico c\'è un quadratino di silicio. Premi: entra!',2);
+  for(let i=0;i<4;i++)L.add(box(.03,.28,.03,0x2a8f6f,.22+i*.045,.1,.025),'Slot RAM','Qui la CPU legge e scrive dati miliardi di volte al secondo.');
+  L.add(box(.5,.035,.03,0x20262e,-.05,-.2,.02),'Slot PCIe','L\'autostrada verso scheda video e SSD veloci.');
+  for(let i=0;i<3;i++)L.add(box(.07,.07,.05,0x555d6a,-.32,.28-i*.1,.03),'Regolatori (VRM)','Abbassano i 12 V dell\'alimentatore a circa 1 V per la CPU.');
+  L.add(box(.12,.12,.03,0x6f7f9a,.12,-.07,.02),'Chipset','Smista il traffico verso USB, rete, audio e dischi.');
+  return L;
+}
+
+function L2(){
+  const L=level('Il chip (die)','Premi un core luminoso per entrare.','Vista dall\'alto del chip: ogni blocco è una parte diversa del processore. Premi uno dei core per entrare dentro.');
+  L.g.add(box(.8,.8,.02,C.pcb,0,0,0));
+  L.g.add(box(.68,.68,.03,0x39425a,0,0,.02));
+  [[-.2,.2],[0,.2],[-.2,0],[0,0]].forEach((c,i)=>L.add(box(.17,.17,.04,0x2f6f78,c[0],c[1],.05),'Core '+i,'Un core è un processore completo. Premi per vedere cosa fa dentro, istruzione dopo istruzione.',3));
+  L.add(box(.37,.12,.04,0x6a5a8f,-.1,-.2,.05),'Cache L3','Memoria ultraveloce condivisa tra i core, per non aspettare la RAM.');
+  L.add(box(.14,.3,.04,0x8a5a2f,.22,.13,.05),'GPU integrata','Grafica di base direttamente sullo stesso chip.');
+  L.add(box(.14,.2,.04,0xa04b5b,.22,-.17,.05),'Controller memoria / I-O','Dialoga con la RAM e con PCIe e USB.');
+  return L;
+}
+
+function L3(){
+  const L=level('Dentro un core','Scegli i valori e lancia un\'istruzione.','Scegli A e B (4 bit), caricali nei registri e lancia ADD, SUB, AND o XOR. Segui il dato: fetch, decode, execute, write-back.');
+  const g=L.g,B={};
+  const mk=(k,n,t,w,h,x,y,c)=>{B[k]=L.add(box(w,h,.04,c,x,y,0,.15),n,t);};
+  mk('mem','Memoria / cache L1','Qui sono salvati programma e dati: la CPU copia ciò che le serve.',.22,.2,-.38,.22,0x3b4a66);
+  mk('fetch','Fetch (PC)','Il Program Counter tiene l\'indirizzo della prossima istruzione.',.22,.2,-.1,.22,0x2f6f78);
+  mk('cu','Decoder / Control Unit','Traduce l\'istruzione in segnali che comandano gli altri blocchi.',.22,.2,.2,.22,0x8a5a2f);
+  mk('reg','Registri','Piccolissime memorie dentro il core: i dati su cui la ALU lavora subito.',.34,.22,-.22,-.15,0x4d7a3a);
+  mk('alu','ALU','Unità aritmetico-logica: somma, sottrae e confronta bit a bit.',.24,.22,.2,-.15,0xa04b5b);
+  const rp=panel(.3,.17,34);rp.position.set(-.22,-.15,.03);g.add(rp);
+  const pk=new THREE.Mesh(new THREE.SphereGeometry(.025,16,16),new THREE.MeshBasicMaterial({color:C.cy}));
+  pk.visible=false;g.add(pk);
+  const v={A:5,B:3},R=[0,0];
+  const b4=n=>n.toString(2).padStart(4,'0');
+  const regs=()=>rp.set('Registri','R0  '+b4(R[0])+'  ('+R[0]+')\nR1  '+b4(R[1])+'  ('+R[1]+')');
+  regs();
+  let anim=null;
+  const ease=t=>t*t*(3-2*t);
+  const begin=()=>{const s=anim.steps[anim.i];pk.visible=true;info.set(s[2],s[3]);};
+  function run(name,exec){
+    if(anim)return;
+    anim={steps:[[B.mem,B.fetch,'1 · FETCH','Il Program Counter indica la prossima istruzione: '+name+'. Viene copiata dalla memoria.'],
+      [B.fetch,B.cu,'2 · DECODE','Il decoder traduce "'+name+'" in segnali di controllo.']].concat(exec),i:0,t:0};
+    begin();
+  }
+  const load=n=>()=>run('LOAD R'+n+', '+v[n?'B':'A'],[[B.cu,B.reg,'3 · EXECUTE / WRITE-BACK','Il valore '+v[n?'B':'A']+' ('+b4(v[n?'B':'A'])+') viene scritto nel registro R'+n+'.',()=>{R[n]=v[n?'B':'A'];regs();}]]);
+  const alu=(op,f)=>()=>{
+    const raw=f(R[0],R[1]),res=raw&15;
+    run(op+' R0, R1',[[B.reg,B.alu,'3 · EXECUTE','R0 e R1 ('+b4(R[0])+' e '+b4(R[1])+') entrano nella ALU, che esegue '+op+'.'],
+      [B.alu,B.reg,'4 · WRITE-BACK','Risultato '+b4(res)+' ('+res+') scritto in R0.'+((raw>15||raw<0)?' Attenzione: non entra in 4 bit, il riporto si perde!':''),()=>{R[0]=res;regs();}]]);
+  };
+  const bt=(lab,x,y,fn)=>{const b=btn(lab,.2,.07,fn);b.position.set(x,y,0);g.add(b);L.pick.push(b);return b;};
+  const bA=bt('A = 5  ▲',-.3,-.37,()=>{v.A=(v.A+1)&15;bA.setLabel('A = '+v.A+'  ▲');});
+  const bB=bt('B = 3  ▲',-.08,-.37,()=>{v.B=(v.B+1)&15;bB.setLabel('B = '+v.B+'  ▲');});
+  bt('R0 ← A',.14,-.37,load(0));
+  bt('R1 ← B',.36,-.37,load(1));
+  bt('ADD',-.3,-.46,alu('ADD',(a,b)=>a+b));
+  bt('SUB',-.08,-.46,alu('SUB',(a,b)=>a-b));
+  bt('AND',.14,-.46,alu('AND',(a,b)=>a&b));
+  bt('XOR',.36,-.46,alu('XOR',(a,b)=>a^b));
+  L.update=dt=>{
+    if(!anim)return;
+    const s=anim.steps[anim.i];
+    anim.t+=dt/.9;
+    pk.position.lerpVectors(s[0].position,s[1].position,ease(Math.min(anim.t,1)));pk.position.z=.06;
+    s[1].material.emissiveIntensity=.9;
+    if(anim.t>=1){
+      if(s[4])s[4]();
+      anim.i++;anim.t=0;
+      if(anim.i>=anim.steps.length){anim=null;pk.visible=false;info.set('Fatto','Prova un\'altra istruzione, o cambia A e B e ripeti: il dato rifà ogni volta lo stesso percorso.');}
+      else begin();
+    }
+  };
+  return L;
+}
+
+const Ls=[L0(),L1(),L2(),L3()];
+Ls.forEach((L,i)=>{
+  if(i){const b=btn('◀ Indietro',.2,.07,()=>go(cur-1,CENTER,-1));b.position.set(-.5,.52,0);L.g.add(b);L.pick.push(b);}
+  L.g.visible=i===0;scene.add(L.g);
+});
+Ls[0].g.visible=true;
+
+/* ---------- navigazione ---------- */
+let cur=0,tw=null,hov=null,mouseHit=null;
+function go(n,F,dir){if(tw||n<0||n>3)return;tw={from:cur,to:n,F:F.clone(),dir,t:0};hov=null;}
+function setScale(g,s,F){g.scale.setScalar(s);g.position.copy(CENTER).sub(F).multiplyScalar(s).add(F);}
+function pickHit(h){
+  const ud=h.object.userData;
+  if(ud.action)ud.action();
+  else if(ud.next!==undefined)go(ud.next,h.point,1);
+  else info.set(ud.name,ud.text);
+}
+
+/* ---------- controller ---------- */
+const rc=new THREE.Raycaster(),tm=new THREE.Matrix4(),mouse=new THREE.Vector2();
+const ctrls=[],factory=new XRControllerModelFactory();
+for(let i=0;i<2;i++){
+  const c=renderer.xr.getController(i);
+  const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-1)]),new THREE.LineBasicMaterial({color:C.cy}));
+  c.add(line);c.userData={line,hit:null,on:false};
+  c.addEventListener('connected',()=>{c.userData.on=true;});
+  c.addEventListener('disconnected',()=>{c.userData.on=false;});
+  c.addEventListener('selectstart',()=>{if(c.userData.hit&&!tw)pickHit(c.userData.hit);});
+  scene.add(c);ctrls.push(c);
+  const gr=renderer.xr.getControllerGrip(i);gr.add(factory.createControllerModel(gr));scene.add(gr);
+}
+function mouseRay(e){
+  mouse.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
+  rc.setFromCamera(mouse,camera);
+  const h=tw?[]:rc.intersectObjects(Ls[cur].pick,false);
+  mouseHit=h[0]||null;return mouseHit;
+}
+renderer.domElement.addEventListener('pointermove',e=>{if(!renderer.xr.isPresenting)mouseRay(e);});
+renderer.domElement.addEventListener('pointerdown',e=>{if(!renderer.xr.isPresenting){const h=mouseRay(e);if(h)pickHit(h);}});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+
+/* ---------- ciclo ---------- */
+let last=0;
+renderer.setAnimationLoop(t=>{
+  const dt=Math.min((t-last)/1000,.05);last=t;
+  dust.rotation.y+=dt*.02;
+  hov=null;
+  if(renderer.xr.isPresenting){
+    let best=1e9;
+    for(const c of ctrls){
+      if(!c.userData.on)continue;
+      tm.identity().extractRotation(c.matrixWorld);
+      rc.ray.origin.setFromMatrixPosition(c.matrixWorld);
+      rc.ray.direction.set(0,0,-1).applyMatrix4(tm);
+      const h=tw?[]:rc.intersectObjects(Ls[cur].pick,false);
+      c.userData.hit=h[0]||null;
+      c.userData.line.scale.z=h[0]?h[0].distance:2;
+      if(h[0]&&h[0].distance<best){best=h[0].distance;hov=h[0].object;}
+    }
+  }else if(mouseHit&&!tw)hov=mouseHit.object;
+  for(const o of Ls[cur].pick){
+    const s=THREE.MathUtils.lerp(o.scale.x,o===hov?1.07:1,.25);o.scale.setScalar(s);
+    if(o.material.emissiveIntensity!==undefined)o.material.emissiveIntensity=o===hov?.8:o.userData.em0;
+  }
+  if(Ls[cur].update)Ls[cur].update(dt);
+  if(tw){
+    tw.t+=dt/1.1;
+    const p=Math.min(tw.t,1),e=p*p*(3-2*p),a=Ls[tw.from].g,b=Ls[tw.to].g,q=Math.max(0,(e-.55)/.45);
+    if(tw.dir>0){setScale(a,1+7*e,tw.F);if(e>=.55)setScale(b,.15+.85*q,CENTER);}
+    else{setScale(a,1-.85*e,CENTER);if(e>=.55)setScale(b,6-5*q,CENTER);}
+    a.visible=e<.55;b.visible=e>=.55;
+    if(p>=1){
+      setScale(a,1,CENTER);setScale(b,1,CENTER);a.visible=false;b.visible=true;
+      cur=tw.to;tw=null;info.set(Ls[cur].name,Ls[cur].intro);
+    }
+  }
+  renderer.render(scene,camera);
+});
+</script>
+</body>
+</html>
